@@ -37,12 +37,11 @@ async def main():
         logger.info(f"API on http://{config.api.host}:{config.api.port}")
         await server.serve()
     finally:
-        await coordinator.stop()
-        agent_task.cancel()
         try:
-            await agent_task
-        except (asyncio.CancelledError, Exception):
-            pass
+            await coordinator.stop()
+        finally:
+            agent_task.cancel()
+            await asyncio.gather(agent_task, return_exceptions=True)
 
 
 if __name__ == "__main__":

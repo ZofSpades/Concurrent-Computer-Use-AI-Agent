@@ -17,6 +17,36 @@ from ..execution.validators import TARGET_ACTIONS, get_coordinates
 
 logger = logging.getLogger(__name__)
 
+# First words of a spoken command. A new phrase only replaces a running
+# inference when it starts with one of these. Room noise phrases such as
+# "Okay" or "I'm going to..." must not cancel a command that is in flight.
+COMMAND_WORDS = {
+    "click", "double", "right", "tap", "press", "hold",
+    "open", "close", "launch", "start", "run", "switch", "go",
+    "type", "write", "enter", "search", "find",
+    "scroll", "move", "drag", "select", "choose", "pick",
+    "save", "copy", "paste", "delete", "clear", "back", "next",
+    "minimize", "maximize", "zoom", "show", "take", "check",
+}
+
+
+# Leading filler words that can come before a command ("No, click the...").
+FILLER_WORDS = {
+    "no", "nope", "actually", "wait", "sorry", "instead", "um", "uh",
+    "oh", "hey", "ok", "okay", "well", "please", "now",
+}
+
+
+def _looks_like_command(text: str) -> bool:
+    """Return True when the phrase starts with a command word, after fillers."""
+    words = text.strip().lower().split()
+    for word in words:
+        clean = word.strip(".,!?:;\"'")
+        if not clean or clean in FILLER_WORDS:
+            continue
+        return clean in COMMAND_WORDS
+    return False
+
 
 class InferenceEngine:
     """
@@ -50,6 +80,7 @@ class InferenceEngine:
 
         self.current_inference_task: Optional[asyncio.Task] = None
         self.last_intent_version: int = 0
+        self.active_intent_text: str = ""
         self.is_busy = False
 
         # Metrics
@@ -61,49 +92,75 @@ class InferenceEngine:
         
         logger.info("InferenceEngine initialized")
     
+    @staticmethod
+    def _same_text(text_a: str, text_b: str) -> bool:
+        """Compare intent texts, ignoring case and extra spaces."""
+        return " ".join(text_a.split()).lower() == " ".join(text_b.split()).lower()
+
     async def infer_loop(self, running_flag):
         """
         Main inference loop.
         Waits for state changes, then runs inference.
+        Only one inference runs at a time.
         """
         logger.info("INFER loop started")
         is_running = running_flag if callable(running_flag) else (lambda: running_flag)
 
-        while is_running():
-            try:
-                # Wait for state change
-                await self.state_changed.wait()
-                self.state_changed.clear()
-                
-                # Get current state
-                intent = await self.intent_buffer.get()
-                frame = await self.frame_buffer.get()
-                
-                # Check if should run inference
-                should_infer, reason = await self.cost_optimizer.should_infer(frame, intent)
-                if not should_infer:
-                    logger.debug(f"Skipping inference: {reason}")
-                    continue
-                
-                # Check for intent change (cancellation)
-                if intent.version != self.last_intent_version:
-                    # Cancel previous inference if running
-                    if self.current_inference_task and not self.current_inference_task.done():
-                        logger.info("Intent changed, cancelling previous inference")
-                        self.current_inference_task.cancel()
-                        self.inferences_cancelled += 1
-                    
-                    self.last_intent_version = intent.version
-                
-                # Start new inference
-                self.current_inference_task = asyncio.create_task(
-                    self._run_inference(frame, intent)
-                )
-                
-            except Exception as e:
-                logger.error(f"Error in infer loop: {e}", exc_info=True)
-                await asyncio.sleep(0.5)
-        
+        try:
+            while is_running():
+                try:
+                    # Wait for state change
+                    await self.state_changed.wait()
+                    self.state_changed.clear()
+                    if not is_running():
+                        break
+
+                    # Get current state
+                    intent = await self.intent_buffer.get()
+                    frame = await self.frame_buffer.get()
+
+                    # Check if should run inference
+                    should_infer, reason = await self.cost_optimizer.should_infer(frame, intent)
+                    if not should_infer:
+                        logger.debug(f"Skipping inference: {reason}")
+                        continue
+
+                    task = self.current_inference_task
+                    if task is not None and not task.done():
+                        if self._same_text(intent.text, self.active_intent_text):
+                            # Same command again (for example, STT repeated a phrase).
+                            # Keep the running inference; do not cancel or restart it.
+                            self.last_intent_version = intent.version
+                            continue
+                        if intent.version != self.last_intent_version and _looks_like_command(intent.text):
+                            logger.info("New command heard, cancelling previous inference")
+                            task.cancel()
+                            self.inferences_cancelled += 1
+                            self.last_intent_version = intent.version
+                            # Give the old call a moment to close before the new one.
+                            await asyncio.wait([task], timeout=1.0)
+                        else:
+                            # Same intent, a new frame, or a noise phrase with no
+                            # command. Let the running inference finish.
+                            self.last_intent_version = intent.version
+                            continue
+                    else:
+                        self.last_intent_version = intent.version
+
+                    self.active_intent_text = intent.text
+                    self.current_inference_task = asyncio.create_task(
+                        self._run_inference(frame, intent)
+                    )
+
+                except Exception as e:
+                    logger.error(f"Error in infer loop: {e}", exc_info=True)
+                    await asyncio.sleep(0.5)
+        finally:
+            # Do not leave a model call running after the loop stops.
+            task = self.current_inference_task
+            if task is not None and not task.done():
+                task.cancel()
+
         logger.info(f"INFER loop stopped. Stats: started={self.inferences_started}, "
                    f"completed={self.inferences_completed}, cancelled={self.inferences_cancelled}")
     
@@ -127,10 +184,16 @@ class InferenceEngine:
             response_buffer = ""
             image = None
             async for chunk in self.model_client.stream_inference(frame, intent.text):
-                # Check if intent changed during streaming
-                current_version = await self.intent_buffer.get_version()
-                if current_version != intent.version:
-                    logger.info("Intent changed during streaming, aborting")
+                # Check if intent changed during streaming. A repeated copy of the
+                # same text is not a change: STT can send the same phrase again.
+                current_intent = await self.intent_buffer.get()
+                if not current_intent.text.strip():
+                    logger.info("Intent cleared during streaming, aborting")
+                    return
+                if not self._same_text(current_intent.text, intent.text) and _looks_like_command(
+                    current_intent.text
+                ):
+                    logger.info("New command during streaming, aborting")
                     return
 
                 # Accumulate response

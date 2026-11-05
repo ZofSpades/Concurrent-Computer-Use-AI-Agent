@@ -75,7 +75,7 @@ class ScreenObserver:
 
 ```python
 class VoiceListener:
-    - Streaming STT (Whisper API or Deepgram)
+    - Phrase-based STT (local faster-whisper, or Deepgram when a key is set)
     - Chunk size: 100-200ms audio chunks
     - Intent buffer: Continuously updated transcript
     - Interruption detection: Clear buffer on pause/new intent
@@ -296,7 +296,7 @@ class CostOptimizer:
 - **Screen Capture**: `mss` or `pyautogui`
 - **Audio**: `pyaudio` + WebRTC
 - **Vision Model**: OpenAI GPT-4V or Anthropic Claude 3.5 Sonnet
-- **STT**: OpenAI Whisper API or Deepgram
+- **STT**: local `faster-whisper` (default) or Deepgram
 - **Automation**: `pyautogui`, `pynput`
 
 ### Frontend

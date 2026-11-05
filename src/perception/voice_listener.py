@@ -22,6 +22,11 @@ PRE_ROLL_CHUNKS = 20      # 0.2 s of audio kept before speech starts
 END_SILENCE_CHUNKS = 60   # 0.6 s of silence ends a phrase
 MIN_SPEECH_CHUNKS = 25    # 0.25 s minimum phrase
 MAX_PHRASE_CHUNKS = 1200  # 12 s maximum phrase
+# The noise floor adapts to the room, so steady fan or room noise is not speech.
+NOISE_WINDOW_CHUNKS = 150  # 1.5 s rolling window of levels
+NOISE_FLOOR_PERCENTILE = 20
+NOISE_MARGIN = 2.5  # speech must be 2.5x above the noise floor
+WARMUP_CHUNKS = 100  # 1 s to learn the noise floor before speech is detected
 
 
 class SpeechSegmenter:
@@ -34,12 +39,18 @@ class SpeechSegmenter:
         end_silence_chunks: int = END_SILENCE_CHUNKS,
         min_speech_chunks: int = MIN_SPEECH_CHUNKS,
         max_phrase_chunks: int = MAX_PHRASE_CHUNKS,
+        noise_window_chunks: int = NOISE_WINDOW_CHUNKS,
+        warmup_chunks: int = WARMUP_CHUNKS,
     ):
         self.rms_threshold = rms_threshold
         self.pre_roll_chunks = pre_roll_chunks
         self.end_silence_chunks = end_silence_chunks
         self.min_speech_chunks = min_speech_chunks
         self.max_phrase_chunks = max_phrase_chunks
+        self.noise_window_chunks = noise_window_chunks
+        self.warmup_chunks = warmup_chunks
+        self._levels = deque(maxlen=noise_window_chunks)
+        self._chunks_seen = 0
         self._pre_roll = deque(maxlen=pre_roll_chunks)
         self._phrase = []
         self._in_speech = False
@@ -55,9 +66,30 @@ class SpeechSegmenter:
         samples = np.frombuffer(chunk, dtype=np.int16).astype(np.float32)
         return float(np.sqrt(np.mean(samples * samples))) if len(samples) else 0.0
 
+    @property
+    def noise_floor(self) -> float:
+        """Low percentile of the recent audio levels (the room noise)."""
+        if not self._levels:
+            return 0.0
+        ordered = sorted(self._levels)
+        index = len(ordered) * NOISE_FLOOR_PERCENTILE // 100
+        return ordered[min(index, len(ordered) - 1)]
+
+    @property
+    def current_threshold(self) -> float:
+        return max(self.rms_threshold, self.noise_floor * NOISE_MARGIN)
+
     def feed(self, chunk: bytes) -> Optional[bytes]:
         """Add one chunk. Return finished phrase PCM, or None."""
-        is_speech = self._rms(chunk) >= self.rms_threshold
+        rms = self._rms(chunk)
+        self._levels.append(rms)
+        self._chunks_seen += 1
+        # Stay quiet during warmup so the noise floor can settle.
+        if self._chunks_seen <= self.warmup_chunks:
+            self._pre_roll.append(chunk)
+            return None
+
+        is_speech = rms >= self.current_threshold
         if not self._in_speech:
             if is_speech:
                 self._in_speech = True

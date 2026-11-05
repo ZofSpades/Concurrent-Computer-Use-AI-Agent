@@ -55,6 +55,9 @@ def test_segmenter_ignores_silence():
 
 def test_segmenter_returns_phrase_after_silence():
     seg = SpeechSegmenter()
+    # Quiet room audio during warmup sets the noise floor.
+    for _ in range(100):
+        assert seg.feed(_tone(amplitude=50)) is None
     result = None
     for _ in range(100):
         result = seg.feed(_tone())
@@ -66,6 +69,13 @@ def test_segmenter_returns_phrase_after_silence():
         if result:
             break
     assert result is not None and len(result) > 0
+
+
+def test_segmenter_ignores_continuous_loud_room_noise():
+    seg = SpeechSegmenter()
+    # Steady fan-like noise above the fixed threshold is not speech.
+    for _ in range(600):
+        assert seg.feed(_tone(amplitude=500)) is None
 
 
 class _FakeSTT:
@@ -82,7 +92,12 @@ class _FakeSTT:
 
 
 class _FakeCapture:
-    chunks = [_tone()] * 100 + [_silence()] * 80 + [_silence()] * 500
+    chunks = (
+        [_tone(amplitude=50)] * 100  # warmup: quiet room sets the noise floor
+        + [_tone()] * 100            # spoken phrase
+        + [_silence()] * 80          # silence ends the phrase
+        + [_silence()] * 500
+    )
 
     def __init__(self, config):
         self.i = 0
@@ -122,3 +137,19 @@ def test_local_stt_uses_injected_model():
     text, confidence = stt.transcribe_pcm(_tone(amplitude=100, samples=1600))
     assert text == "Click submit"
     assert 0.5 <= confidence <= 1.0
+
+
+def test_local_stt_drops_noise_segments():
+    class _NoiseSeg:
+        text = "Okay"
+        avg_logprob = -0.5
+        no_speech_prob = 0.9
+
+    class _Model:
+        def transcribe(self, audio, **kwargs):
+            return iter([_NoiseSeg()]), None
+
+    stt = LocalWhisperSTT(model=_Model())
+    text, confidence = stt.transcribe_pcm(_tone(amplitude=100, samples=1600))
+    assert text == ""
+    assert confidence == 0.0

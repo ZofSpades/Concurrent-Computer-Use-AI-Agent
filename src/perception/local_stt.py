@@ -92,14 +92,21 @@ class LocalWhisperSTT:
             beam_size=1,
             condition_on_previous_text=False,
             vad_filter=False,
+            no_speech_threshold=0.6,
+            compression_ratio_threshold=2.4,
         )
         parts = []
         logprobs = []
         for seg in segments:
+            # Drop Whisper guesses that look like noise, not speech.
+            no_speech = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
+            avg_logprob = float(getattr(seg, "avg_logprob", -1.0))
+            if no_speech > 0.6 or avg_logprob < -1.0:
+                continue
             text = (seg.text or "").strip()
             if text:
                 parts.append(text)
-            logprobs.append(float(getattr(seg, "avg_logprob", -1.0)))
+                logprobs.append(avg_logprob)
         text = " ".join(parts).strip()
         if not text:
             return "", 0.0
