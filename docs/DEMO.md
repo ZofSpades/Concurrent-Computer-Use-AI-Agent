@@ -1,7 +1,7 @@
 # Demo guide (live microphone, about 60 seconds)
 
-This is the script to record and send with the repo. The preflight check must
-pass before you record.
+This is the script for a live demo recording. It is a planned step and has
+not been recorded yet. The preflight check must pass before you record.
 
 ## 0. Preflight check (no recording)
 
@@ -68,8 +68,8 @@ python benchmarks/run_benchmarks.py
 ```
 
 The simulated run finishes in a few seconds:
-- traditional 80%, p50 1155 ms
-- concurrent 100%, p50 500 ms
+- traditional 80%, p50 1153 ms
+- concurrent 100%, p50 516 ms
 
 ## What to record
 
@@ -77,9 +77,10 @@ The simulated run finishes in a few seconds:
 - The target window (click and typed text).
 - The benchmark summary at the end.
 
-The live local model takes about 2-4 s per answer on CPU. In the video, say
-that this is the model speed, and that the benchmark with fixed model timing
-shows the architecture saves about 57% latency and 50% cost.
+The live local model takes about 2-4.5 s per answer on CPU (25-30 s when
+cold). In the video, say that this is the model speed, and that the benchmark
+with fixed model timing shows the architecture saves about 55% latency and
+64% cost.
 
 ## If something fails
 

@@ -1,6 +1,8 @@
 # Scogo AI — Concurrent Computer-Use Agent: Plan
 
 > Source: plan written in the earlier session. It has two parts: the first draft (Architecture & Implementation Plan) and the expanded Project Blueprint. See also `docs/ARCHITECTURE.md` for the formatted first draft.
+>
+> This is the original plan. Targets and numbers in it (sub-1-second latency, latency reduction) are design goals, not measured results. For what was built and verified, see `docs/FINDINGS.md` and `docs/BENCHMARKS.md`.
 
 ---
 
@@ -2539,13 +2541,13 @@ Improvement:  +6pp
 
 ## Conclusion
 
-This project demonstrates a fundamental rethinking of computer-use agents by decoupling perception, inference, and execution. The concurrent architecture achieves:
+This project explores a rethinking of computer-use agents by decoupling perception, inference, and execution. In the simulated benchmark, the concurrent architecture gave these results (see `docs/BENCHMARKS.md`):
 
-- Sub-1-second latency (60-70% faster)
-- 95% cost reduction through smart optimizations
-- Superior accuracy with staleness detection
-- Natural interaction with interruption handling
+- 55% lower p50 latency (516 ms vs 1153 ms)
+- 64% lower estimated cost
+- Higher accuracy (100% vs 80%), with staleness detection
+- Interruption handling via intent versioning
 
 The key insight: **Don't wait for the full loop — stream, cache, and execute incrementally.**
 
-This approach is production-ready and scalable, demonstrating the kind of systems thinking and engineering that makes AI agents practical for real-world use.
+This is a working prototype, not a production system. Development continues; see `docs/FINDINGS.md` for what is verified and the next steps.

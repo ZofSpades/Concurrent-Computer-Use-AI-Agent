@@ -1,6 +1,8 @@
 # Concurrent Computer-Use AI Agent
 
-A real-time AI agent that achieves **sub-1-second latency** by decoupling perception, inference, and execution into concurrent asynchronous loops.
+A working prototype of a real-time computer-use AI agent. It decouples perception, inference, and execution into concurrent asynchronous loops. In the simulated benchmark it finishes tasks in about 0.5 s on average.
+
+> **Status:** prototype, in active development. See [Known limits](#known-limits) for what is verified and what is next.
 
 ## Challenge
 
@@ -61,7 +63,7 @@ Settings in `.env`:
 - `LOCAL_MODEL=qwen3-vl:2b-instruct` is the Ollama model name. Other small vision models work (for example `gemma3:4b`). Text-only models such as `gemma3:1b` cannot read screenshots.
 - `OLLAMA_URL=http://127.0.0.1:11434` is the Ollama server.
 
-Measured here on CPU (no GPU), with a 1024x640 test screen: about 2-3 seconds per answer when the model is loaded. The first answer after the model unloads takes about 25-30 seconds. Qwen3-VL answers on a 0-1000 grid, so the client converts its coordinates to pixels.
+Measured here on CPU (no GPU), with a 1024x640 test screen: about 2-4.5 seconds per answer when the model is loaded. The first answer after the model unloads takes about 25-30 seconds. Qwen3-VL answers on a 0-1000 grid, so the client converts its coordinates to pixels.
 
 The small model is weaker than Claude. It may give rough coordinates or wrong JSON. Expect lower success on complex screens.
 
@@ -109,18 +111,18 @@ python benchmarks/analyze_results.py
 
 The benchmark suite is headless and needs no keys. It compares a traditional sequential agent with the concurrent agent on 10 tasks using a simulated screen and action runner. The concurrent side runs the real inference and execution loops. With `--real`, both agents call the real local model and the results go to `benchmark_results_real.json`.
 
-### Results (simulated, one run)
+### Results (simulated model, one run)
 
 | Metric | Traditional | Concurrent | Change |
 |---|---|---|---|
 | Success rate | 80% | 100% | +20pp |
-| Latency p50 | 1155 ms | 500 ms | 57% lower |
-| Latency p95 | 1207 ms | 1216 ms | ~same |
-| Total API calls (10 tasks) | 20 | 14 | 30% lower |
-| Estimated cost | $0.13020 | $0.06459 | 50% lower |
-| Frames processed / dropped | 20 / 0 | 14 / 337 | 96% dropped |
+| Latency p50 | 1153 ms | 516 ms | 55% lower |
+| Latency p95 | 1205 ms | 685 ms | 43% lower |
+| Total API calls (10 tasks) | 20 | 10 | 50% lower |
+| Estimated cost | $0.13020 | $0.04640 | 64% lower |
+| Frames processed / dropped | 20 / 0 | 18 / 290 | 94% dropped |
 
-Single-action commands finish in ~500 ms (target < 1 s). Multi-step tasks are slower because the strict "frame changed -> drop" rule forces re-inference after each action. More in `docs/BENCHMARKS.md` and `docs/FINDINGS.md`.
+In this simulated run, every concurrent task finished under 1 s (480-731 ms). The simulated run uses fixed delay values and is sensitive to timing, so exact numbers change between runs. More in `docs/BENCHMARKS.md` and `docs/FINDINGS.md`. A separate run with the real local model (`--real`) is also in `docs/BENCHMARKS.md`; there the latency is model-bound (2-4.5 s warm, 25-30 s cold on CPU).
 
 ## Project structure
 
@@ -138,14 +140,22 @@ Single-action commands finish in ~500 ms (target < 1 s). Multi-step tasks are sl
 └── docs/                    # ARCHITECTURE, PLAN, API, BENCHMARKS, FINDINGS
 ```
 
-## Known limits
+## Known limits and next steps
 
-- The benchmark uses simulated delays, not a real model. The local model (qwen3-vl:2b-instruct) was run on a test screen, but the benchmark numbers still use simulated delays.
-- The local model takes about 2-3 seconds per answer on CPU, so it does not meet the sub-1-second target. A GPU or Claude is needed for that.
-- Voice uses a local Whisper model by default (`faster-whisper`, `base`). It was tested only with a computer-made speech clip and fake audio. A live microphone run was not done here.
+- The benchmark uses simulated delays, not a real model. A separate `--real` run with the local `qwen3-vl:2b-instruct` model is in `docs/BENCHMARKS.md`; its results vary a lot because warm answers take 2-4.5 s and cold answers take 25-30 s on CPU.
+- The local model is too slow for the sub-1-second target (2-4.5 s per warm answer on CPU). A GPU or Claude is needed for that.
+- Voice uses a local Whisper model by default (`faster-whisper`, `base`). It was tested with a computer-made speech clip and fake audio. A live microphone run was tried; it heard phrases but did not complete a click. Noise handling and cancellation rules were added after that run and need a live retest.
 - The local voice model is not streaming. It transcribes one phrase at a time after about 0.6 s of silence. The `base` model takes about 1 s per phrase on CPU and can mishear words. Set `LOCAL_STT_MODEL=medium` for more accuracy, at about 10 s per phrase on this CPU.
-- Deepgram voice and pyautogui actions were not verified against real services and a real desktop in this environment.
-- The dashboard UI was built but not checked in a browser.
+- Deepgram voice and Claude inference were not tested against the real services (no keys here). pyautogui actions were tested only with a simulated action runner, not on a live desktop.
+- The dashboard builds, but it was not checked in a browser.
+
+Development continues. Planned next steps:
+
+1. Retest the live microphone path end to end and record a demo.
+2. Verify the dashboard in a browser.
+3. Test with `ANTHROPIC_API_KEY` and `DEEPGRAM_API_KEY`, and record real latencies for the 10 tasks.
+4. Add retry logic when an action fails without a new user command.
+5. Send compressed frame previews to the dashboard.
 
 ## License
 

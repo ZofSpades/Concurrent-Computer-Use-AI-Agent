@@ -21,7 +21,7 @@ A working prototype of the concurrent computer-use agent:
 - **API + UI**: FastAPI server (REST + WebSocket at 5 updates/second) and a
   React dashboard.
 - **Benchmarks + tests**: 10-task benchmark suite (traditional vs concurrent)
-  and 48 unit/integration tests.
+  and 56 unit/integration tests.
 
 ## Measured results
 
@@ -29,8 +29,7 @@ From `benchmarks/run_benchmarks.py` (simulated environment, see
 `docs/BENCHMARKS.md`):
 
 - Latency p50: **516 ms** (target < 1 s). Traditional: 1153 ms. p95: 685 ms vs
-  1205 ms. Every concurrent task finished under 1 s in the latest run.
-- Success rate: **100%** vs 80%. The concurrent agent wins on interruption
+  1205 ms. Every concurrent task finished under 1 s in the latest run.- Success rate: **100%** vs 80%. The concurrent agent wins on interruption
   (cancels the old inference) and idle efficiency.
 - API calls: **50% lower** overall; **0 calls** during 3 s idle vs 9 for the
   polling baseline.
@@ -87,33 +86,43 @@ From `benchmarks/run_benchmarks.py --real` (local `qwen3-vl:2b-instruct`):
 - No run against the real Claude API or real Deepgram STT (no keys in the dev
   environment). Those code paths are written but only syntax-checked.
 - Local voice STT (`faster-whisper`, `base`) was verified with a computer-made
-  clip only ("Click the blue submit button." at confidence 0.55). Live
-  microphone capture, phrase splitting on real speech, and background noise
-  behavior are not verified yet. The local voice mode transcribes one phrase
-  at a time after about 0.6 s of silence, not word by word.
+  clip ("Click the blue submit button." at confidence 0.55) and fake audio.
+  A live microphone run was tried on the dev machine: it heard phrases such as
+  "Click on API.MD file", but no click executed — the mouse did not move.
+  The log showed noise phrases cancelling the slow model call (0 completed,
+  4 cancelled). After that run, the speech segmenter got an adaptive noise
+  floor, local Whisper drops low-confidence noise segments, and inference is
+  cancelled only when the new text looks like a command. These fixes pass the
+  unit tests but were not yet checked in a live run. The local voice mode
+  transcribes one phrase at a time after about 0.6 s of silence, not word by
+  word.
 - No real mouse/keyboard actions on the desktop (they need a display and move
   the pointer). The action runner is tested through a simulated runner.
 - The frontend builds (`npm run build`), but the UI was not opened in a browser.
 - The default benchmark uses simulated delays. A separate `--real` run calls
   the local qwen3-vl:2b-instruct model and writes `benchmark_results_real.json`
-  (last run: traditional 60%, concurrent 70%).
+  (latest run: traditional 60%, concurrent 60%).
 
 ## Live demo
 
 `docs/DEMO.md` has the 60-second script: preflight check
 (`python scripts/preflight.py`), start the server, speak three commands, show
 `/metrics`, then show the simulated benchmark. The preflight check passes on
-the dev machine (packages, cached `base` model, Ollama model, 29 input devices,
-local STT mode). The live microphone run and recording still need to be done
-by hand.
+the dev machine (packages, cached `base` model, Ollama model, microphone
+devices, local STT mode). The live microphone run and recording are still to
+be done.
 
-## Next steps
+## Status and next steps
 
-1. Record the live demo (`docs/DEMO.md`) with a real microphone and a real
-   desktop. Run one session with `ANTHROPIC_API_KEY` and `DEEPGRAM_API_KEY` if
-   keys are available, and record latencies for the same 10 tasks.
-2. Relax staleness so region bounds (not frame ID alone) decide for pointer
-   commands; measure the multi-step latency change.
+This is a working prototype. Development continues in these areas:
+
+1. Retest the live microphone path end to end (after the noise and cancel
+   fixes) and record the live demo (`docs/DEMO.md`) with a real microphone
+   and a real desktop.
+2. Run one session with `ANTHROPIC_API_KEY` and `DEEPGRAM_API_KEY` if keys
+   are available, and record latencies for the same 10 tasks.
 3. Add a retry when an action fails without a new user command (for example,
    verify the screen after a click and re-infer automatically).
-4. Send compressed frame previews over the WebSocket to the dashboard.
+4. Open and check the dashboard in a browser.
+5. Send compressed frame previews over the WebSocket to the dashboard.
+6. Use a GPU (or Claude) to reach the sub-1-second target with the real model.

@@ -69,5 +69,7 @@ Every command is checked before it runs:
 
 1. Action is allowed, confidence >= 0.5, parameters are valid, coordinates are
    on screen, and the rate limit passes.
-2. Staleness: not older than 2 s, frame ID matches the current frame, and the
-   target area hash still matches (for pointer actions).
+2. Staleness: not older than 2 s. For pointer actions (`click`, `double_click`,
+   `right_click`, `move`), the target area hash must still match; a newer frame
+   passes if the target area is unchanged. `type`, `key`, `scroll` and `wait`
+   do not require the same frame.

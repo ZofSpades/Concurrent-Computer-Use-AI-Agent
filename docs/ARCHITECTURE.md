@@ -1,5 +1,7 @@
 # Real-Time Computer-Use AI Agent - Architecture & Implementation Plan
 
+> Design document. The targets below are goals from the planning stage, not measured results. For what was built and verified, see `docs/FINDINGS.md`.
+
 ## Executive Summary
 
 Building a computer-use AI agent that achieves **sub-1-second latency** by decoupling perception, inference, and execution into concurrent asynchronous loops. The goal is to eliminate the sequential bottleneck of traditional agents (capture → infer → act → repeat) and instead continuously stream data, process incrementally, and execute as soon as actions are available.
@@ -457,11 +459,11 @@ async def concurrent_agent():
 ## Success Criteria
 
 ### Must Have
-- ✅ Sub-1-second latency for simple commands (95th percentile)
+- ✅ Sub-1-second latency for simple commands (95th percentile) — met in the simulated benchmark (p95 685 ms); the real local model is slower (2-4.5 s warm on CPU)
 - ✅ Concurrent perception, inference, execution
 - ✅ Handles back pressure gracefully
 - ✅ Detects and drops stale actions
-- ✅ Working demo with 5+ example tasks
+- ✅ Working demo with 5+ example tasks — the simulated benchmark has 10 tasks; a live microphone demo is still to be recorded
 - ✅ Benchmark comparison vs traditional approach
 
 ### Nice to Have
@@ -590,4 +592,4 @@ This architecture fundamentally rethinks computer-use agents by eliminating sequ
 4. **Intent versioning** for interruption handling
 5. **Smart back pressure** management
 
-The result: A responsive, sub-1-second agent that feels natural to interact with, achieving **60-70% latency reduction** compared to traditional approaches while maintaining accuracy and managing costs effectively.
+The goal: a responsive agent that feels natural to interact with. The simulated benchmark measured a **55% lower p50 latency** (516 ms vs 1153 ms) and **64% lower estimated cost**; see `docs/BENCHMARKS.md` for the real local model run.
